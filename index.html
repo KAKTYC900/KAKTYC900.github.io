@@ -9,7 +9,7 @@
   --idea:#a78bfa;--plan:#60a5fa;--work:#f2c230;--test:#fb923c;--done:#4ade80;--hold:#94a3b8}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
-.wrap{max-width:900px;margin:auto;padding:0 16px 60px}
+.wrap{max-width:1200px;margin:auto;padding:0 16px 60px}
 .stripe{height:8px;background:repeating-linear-gradient(-45deg,var(--accent) 0 14px,#111 14px 28px)}
 header{padding:32px 0 20px}
 h1{margin:0;font-size:clamp(26px,5vw,40px);line-height:1.15}
@@ -20,10 +20,10 @@ h1{margin:0;font-size:clamp(26px,5vw,40px);line-height:1.15}
 .filters{display:flex;flex-wrap:wrap;gap:8px}
 button{font:inherit;font-size:14px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
 button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
-h2{font-size:15px;color:var(--mute);margin:34px 0 12px;font-weight:600}
-.timeline{border-left:3px solid var(--line);padding-left:20px}
-article{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px;overflow-wrap:anywhere}
-article::before{content:"";position:absolute;left:-29px;top:20px;width:13px;height:13px;border-radius:50%;background:var(--c);border:3px solid var(--bg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:16px;margin-top:12px}
+article{display:flex;flex-direction:column;min-width:0;background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--c);border-radius:10px;padding:16px 18px;overflow-wrap:anywhere}
+.bar{flex:none}
+.prio{color:var(--text);font-weight:600}
 .top{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
 h3{margin:0;flex:1;font-size:19px;min-width:180px}
 .badge{font-size:13px;color:var(--c);border:1px solid var(--c);border-radius:20px;padding:1px 10px}
@@ -55,7 +55,7 @@ const STATUSES = {
   "в разработке":["В разработке","--work",50], "тестирование":["Тестирование","--test",80],
   "готово":["Готово","--done",100], "отложено":["Отложено","--hold",0]
 };
-const KEYS = ["название","статус","начало","конец","время","прогресс","автор","картинка","ссылка"];
+const KEYS = ["название","статус","приоритет","начало","конец","время","прогресс","автор","картинка","ссылка"];
 
 function parse(text, file){
   const item = {file, desc:[]};
@@ -71,6 +71,8 @@ function parse(text, file){
   if (!STATUSES[item.status]) item.status = "запланировано";
   const p = parseInt(item["прогресс"],10);
   item.progress = Number.isNaN(p) ? STATUSES[item.status][2] : Math.min(100,Math.max(0,p));
+  const pr = parseInt(item["приоритет"],10);
+  item.priority = Number.isNaN(pr) ? 0 : Math.min(100,Math.max(0,pr));
   item.start = date(item["начало"]);
   item.end = date(item["конец"]);
   return item;
@@ -102,6 +104,7 @@ function card(it){
   const top = el("div","top");
   top.append(el("h3","",it["название"] || it.file.replace(/\.txt$/i,"")), el("span","badge",label));
   const meta = el("div","meta");
+  meta.append(el("span","prio","Приоритет: "+it.priority));
   const from = fmt(it.start,it["начало"]), to = fmt(it.end,it["конец"]);
   if (from) meta.append(el("span","","Начало: "+from));
   if (to) meta.append(el("span","","Срок: "+to));
@@ -130,12 +133,9 @@ function render(){
   const list = document.getElementById("list"); list.textContent = "";
   const shown = items.filter(i => filter==="все" || i.status===filter);
   if (!shown.length) list.append(el("p","msg","Пунктов пока нет. Добавьте .txt файл в папку "+FOLDER+"/."));
-  let group, box;
-  for (const it of shown){
-    const g = it.start ? it.start.v.toLocaleDateString("ru-RU",{month:"long",year:"numeric"}) : "Без даты";
-    if (g!==group){ group = g; box = el("div","timeline"); list.append(el("h2","",g[0].toUpperCase()+g.slice(1)), box); }
-    box.append(card(it));
-  }
+  const grid = el("div","grid");
+  grid.append(...shown.map(card));
+  if (shown.length) list.append(grid);
   const filters = document.getElementById("filters"); filters.textContent = "";
   for (const key of ["все", ...Object.keys(STATUSES)]){
     const n = key==="все" ? items.length : items.filter(i=>i.status===key).length;
@@ -176,8 +176,8 @@ async function fileList(){
         return r.ok ? parse(await r.text(), name) : null;
       } catch { return null; }
     }));
-    // по дате начала, пункты без даты — в конце
-    items = loaded.filter(Boolean).sort((a,b) => (a.start?a.start.v:Infinity) - (b.start?b.start.v:Infinity) || a.file.localeCompare(b.file));
+    // сначала высокий приоритет; при равном — по дате начала (без даты в конце), затем по имени файла
+    items = loaded.filter(Boolean).sort((a,b) => b.priority - a.priority || (a.start?a.start.v:Infinity) - (b.start?b.start.v:Infinity) || a.file.localeCompare(b.file));
     render();
   } catch {
     document.getElementById("list").innerHTML = '<p class="msg">Не удалось получить список пунктов от GitHub. Обновите страницу чуть позже.</p>';
